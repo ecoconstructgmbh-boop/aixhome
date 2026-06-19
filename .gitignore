@@ -6,3 +6,9 @@ dist/
 !.env.example
 
 .vercel
+.android-build-tools/
+*.tgz
+server/data/*.tmp
+api.txt
+server/api-key.txt
+android-app/**/build/
