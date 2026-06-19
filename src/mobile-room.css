@@ -1,0 +1,729 @@
+ .room-photo-actions {
+  display: none;
+}
+
+@media (max-width: 860px) {
+  .room-modal-backdrop {
+    align-items: flex-start !important;
+    padding: 0 !important;
+    background: #f7f8f8 !important;
+  }
+
+  .room-modal-panel {
+    width: min(430px, 100vw) !important;
+    min-height: 100dvh !important;
+    padding: max(18px, env(safe-area-inset-top)) 22px max(112px, env(safe-area-inset-bottom)) !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+  }
+
+  .modular-home-screen,
+  .devices-board,
+  .kiosk-rooms-screen,
+  .kiosk-lights-screen,
+  .kiosk-climate-screen {
+    padding-bottom: max(112px, env(safe-area-inset-bottom)) !important;
+  }
+
+  .room-modal-header {
+    display: grid !important;
+    grid-template-columns: 28px minmax(0, 1fr) auto !important;
+    grid-template-rows: auto auto !important;
+    column-gap: 12px !important;
+    row-gap: 8px !important;
+    align-items: start !important;
+    padding: 0 0 12px !important;
+  }
+
+  .room-modal-back {
+    grid-column: 1 !important;
+    grid-row: 1 !important;
+    width: 28px !important;
+    height: 42px !important;
+    margin: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+  }
+
+  .room-modal-header > div:first-of-type {
+    grid-column: 2 !important;
+    grid-row: 1 !important;
+    min-width: 0 !important;
+  }
+
+  .room-modal-header h2 {
+    max-width: none !important;
+    white-space: nowrap !important;
+    font-size: clamp(1.55rem, 6.4vw, 1.92rem) !important;
+    line-height: 0.98 !important;
+  }
+
+  .room-modal-header p {
+    margin-top: 4px !important;
+    color: #737a83 !important;
+    font-size: clamp(0.76rem, 3.5vw, 0.96rem) !important;
+    font-weight: 850 !important;
+    white-space: nowrap !important;
+  }
+
+  .room-modal-header-actions {
+    display: contents !important;
+  }
+
+  .room-modal-status {
+    grid-column: 3 !important;
+    grid-row: 1 !important;
+    align-self: center !important;
+    justify-content: end !important;
+    min-width: 130px !important;
+    gap: 7px !important;
+    color: #6d747d !important;
+    font-size: clamp(0.72rem, 3.2vw, 0.86rem) !important;
+    font-weight: 850 !important;
+    line-height: 1.1 !important;
+    white-space: nowrap !important;
+  }
+
+  .room-modal-status span {
+    width: 12px !important;
+    height: 12px !important;
+    border: 0 !important;
+    background: #22c763 !important;
+  }
+
+  .room-modal-secondary,
+  .room-modal-primary {
+    grid-row: 2 !important;
+    min-height: 52px !important;
+    border-radius: 999px !important;
+    font-size: 0.9rem !important;
+    font-weight: 950 !important;
+    line-height: 1.08 !important;
+    white-space: nowrap !important;
+  }
+
+  .room-modal-header-actions > .room-modal-secondary,
+  .room-modal-header-actions > .room-modal-primary {
+    display: none !important;
+  }
+
+  .room-modal-secondary {
+    grid-column: 2 !important;
+  }
+
+  .room-modal-primary {
+    grid-column: 3 !important;
+    min-width: 154px !important;
+  }
+
+  .room-modal-secondary::before,
+  .room-modal-primary::before {
+    content: none !important;
+  }
+
+  .room-modal-content {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 14px !important;
+  }
+
+  .room-modal-hero {
+    display: contents !important;
+    order: 1 !important;
+  }
+
+  .room-modal-photo {
+    order: 1 !important;
+    height: clamp(164px, 44vw, 190px) !important;
+    border-radius: 16px !important;
+  }
+
+  .room-photo-actions {
+    position: absolute !important;
+    left: 14px !important;
+    right: 14px !important;
+    top: 12px !important;
+    z-index: 3 !important;
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) !important;
+    gap: 10px !important;
+    pointer-events: auto !important;
+  }
+
+  .room-photo-actions .room-modal-secondary,
+  .room-photo-actions .room-modal-primary {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    min-width: 0 !important;
+    min-height: 44px !important;
+    padding: 0 12px !important;
+    border-radius: 999px !important;
+    font-size: 0.84rem !important;
+    box-shadow: 0 12px 24px rgba(16, 22, 30, 0.12) !important;
+  }
+
+  .room-modal-climate {
+    order: 3 !important;
+    padding: 16px !important;
+  }
+
+  .room-temperature-stats {
+    order: 4 !important;
+    min-height: 146px !important;
+    padding: 42px 14px 12px !important;
+  }
+
+  .room-modal-lighting {
+    order: 2 !important;
+    padding: 16px !important;
+  }
+
+  .room-modal-devices {
+    order: 5 !important;
+    padding: 16px 14px 18px !important;
+  }
+
+  .room-light-mode-card {
+    grid-template-columns: minmax(0, 1fr) minmax(174px, auto) !important;
+    min-height: 92px !important;
+  }
+
+  .room-chart-tabs {
+    position: absolute !important;
+    top: 12px !important;
+    right: 12px !important;
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    width: 168px !important;
+    padding: 4px !important;
+    border-radius: 999px !important;
+    background: rgba(239, 242, 244, 0.86) !important;
+  }
+
+  .room-chart-tabs button {
+    min-height: 30px !important;
+    border: 0 !important;
+    border-radius: 999px !important;
+    background: transparent !important;
+    color: #707781 !important;
+    font: inherit !important;
+    font-size: 0.68rem !important;
+    font-weight: 950 !important;
+  }
+
+  .room-chart-tabs button.active {
+    background: #ffffff !important;
+    color: #111822 !important;
+    box-shadow: 0 8px 16px rgba(20, 28, 36, 0.08) !important;
+  }
+
+  .room-swipe-stats {
+    position: relative !important;
+    touch-action: pan-y !important;
+  }
+
+  .room-swipe-stats.energy-mode .room-temp-stack i {
+    background: linear-gradient(180deg, #25c06c, #12a85c) !important;
+  }
+
+  .energy-chart .room-temp-stack b {
+    color: #13a65f !important;
+    font-size: 0.48rem !important;
+    white-space: nowrap !important;
+  }
+
+  .room-device-row {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 10px !important;
+  }
+
+  .room-device-card {
+    grid-template-rows: 88px 42px 36px !important;
+    align-content: end !important;
+    min-height: 216px !important;
+    padding: 32px 8px 14px !important;
+  }
+
+  .room-device-icon {
+    align-self: end !important;
+    width: 96px !important;
+    height: 78px !important;
+    margin-top: 10px !important;
+    z-index: 1 !important;
+  }
+
+  .room-device-icon img {
+    width: 92px !important;
+    height: 76px !important;
+    max-width: 92px !important;
+    max-height: 76px !important;
+    object-fit: contain !important;
+  }
+
+  .room-device-icon.thermostat img {
+    width: 78px !important;
+    height: 78px !important;
+    max-width: 78px !important;
+    max-height: 78px !important;
+  }
+
+  .room-device-card strong {
+    align-self: center !important;
+    line-height: 1.05 !important;
+    z-index: 1 !important;
+  }
+
+  .room-device-card .room-switch {
+    align-self: end !important;
+    z-index: 1 !important;
+  }
+
+  .modular-bottom-nav:not(.kiosk-bottom-nav),
+  .smart-bottom-nav,
+  .devices-bottom-nav {
+    left: 18px !important;
+    right: 18px !important;
+    bottom: max(16px, env(safe-area-inset-bottom)) !important;
+    z-index: 50000 !important;
+    width: auto !important;
+    min-height: 72px !important;
+    transform: none !important;
+  }
+}
+
+/* Kiosk preview override. mobile-room.css is imported after styles.css, so kiosk fixes live here. */
+.kiosk-interface-overlay {
+  display: grid !important;
+  place-items: center !important;
+  padding: 28px !important;
+  overflow: hidden !important;
+}
+
+.kiosk-lights-screen.kiosk-room-cards-screen,
+.kiosk-climate-screen.kiosk-room-cards-screen,
+.kiosk-rooms-screen.kiosk-room-cards-screen {
+  width: calc(100vw - 56px) !important;
+  height: calc(100dvh - 56px) !important;
+  margin: 0 !important;
+  padding: 44px 58px 148px !important;
+  border: 1px solid rgba(17, 24, 32, 0.08) !important;
+  border-radius: 48px !important;
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.99), rgba(247, 248, 249, 0.96)) !important;
+  box-shadow: 0 22px 62px rgba(18, 25, 35, 0.13) !important;
+  overflow: hidden !important;
+}
+
+.kiosk-room-card-panel {
+  height: 100% !important;
+  display: grid !important;
+  grid-template-rows: auto minmax(0, 1fr) !important;
+  gap: 34px !important;
+  max-width: none !important;
+  margin: 0 !important;
+}
+
+.kiosk-interface-header {
+  display: flex !important;
+  align-items: end !important;
+  justify-content: flex-start !important;
+  gap: 24px !important;
+  max-width: none !important;
+  margin: 0 !important;
+}
+
+.kiosk-interface-header span {
+  display: none !important;
+}
+
+.kiosk-interface-header h1 {
+  margin: 0 !important;
+  color: #111820 !important;
+  font-size: clamp(3.8rem, 5.2vw, 6.1rem) !important;
+  font-weight: 950 !important;
+  line-height: 0.9 !important;
+  text-align: left !important;
+}
+
+.kiosk-interface-header p {
+  margin: 0 0 8px !important;
+  color: #6f7782 !important;
+  font-size: clamp(0.96rem, 1vw, 1.15rem) !important;
+  font-weight: 950 !important;
+  white-space: nowrap !important;
+}
+
+.kiosk-room-card-grid {
+  display: grid !important;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  align-content: start !important;
+  gap: 34px !important;
+  height: 100% !important;
+  max-height: none !important;
+  padding: 4px 2px 18px !important;
+  overflow-y: auto !important;
+}
+
+.kiosk-room-card {
+  position: relative !important;
+  height: clamp(190px, 22vh, 252px) !important;
+  min-height: clamp(190px, 22vh, 252px) !important;
+  border: 0 !important;
+  border-radius: 18px !important;
+  overflow: hidden !important;
+  box-shadow: 0 16px 38px rgba(18, 25, 35, 0.14) !important;
+}
+
+.kiosk-room-card .room-control-shade {
+  background:
+    linear-gradient(180deg, rgba(0, 0, 0, 0.02), rgba(0, 0, 0, 0.12) 38%, rgba(0, 0, 0, 0.8)),
+    radial-gradient(circle at 12% 86%, rgba(0, 0, 0, 0.36), transparent 38%) !important;
+}
+
+.kiosk-room-card.light-active .room-control-shade {
+  background:
+    radial-gradient(circle at 78% 78%, rgba(255, 216, 129, 0.72), transparent 34%),
+    linear-gradient(180deg, rgba(0, 0, 0, 0.02), rgba(0, 0, 0, 0.08) 40%, rgba(0, 0, 0, 0.62)) !important;
+}
+
+.kiosk-room-card .room-control-title {
+  left: 28px !important;
+  right: 24px !important;
+  top: 24px !important;
+  bottom: auto !important;
+  color: #fff !important;
+  font-size: clamp(1.7rem, 2.15vw, 2.65rem) !important;
+  font-weight: 950 !important;
+  line-height: 1 !important;
+  text-align: left !important;
+  text-shadow: 0 8px 22px rgba(0, 0, 0, 0.42) !important;
+}
+
+.kiosk-room-card .room-control-temp {
+  left: 28px !important;
+  right: 24px !important;
+  bottom: 28px !important;
+  color: rgba(255, 255, 255, 0.92) !important;
+  font-size: clamp(1.16rem, 1.35vw, 1.55rem) !important;
+  font-weight: 950 !important;
+  line-height: 1 !important;
+  text-align: left !important;
+  text-shadow: 0 8px 22px rgba(0, 0, 0, 0.36) !important;
+}
+
+.kiosk-room-card.climate .room-control-title {
+  top: 24px !important;
+  bottom: auto !important;
+}
+
+.kiosk-room-card.climate .room-control-temp {
+  bottom: 24px !important;
+  color: #fff !important;
+  font-size: clamp(3rem, 4.65vw, 5.8rem) !important;
+}
+
+.modular-bottom-nav.kiosk-bottom-nav {
+  bottom: 50px !important;
+  width: calc(100vw - 126px) !important;
+  height: 98px !important;
+  padding: 9px !important;
+  border-radius: 999px !important;
+  z-index: 2147483000 !important;
+  pointer-events: auto !important;
+  touch-action: none !important;
+  user-select: none !important;
+}
+
+.modular-bottom-nav.kiosk-bottom-nav button {
+  min-height: 80px !important;
+  border-radius: 999px !important;
+  font-size: clamp(1.2rem, 1.55vw, 1.75rem) !important;
+  font-weight: 950 !important;
+  touch-action: none !important;
+  pointer-events: auto !important;
+  user-select: none !important;
+  -webkit-user-select: none !important;
+  -webkit-tap-highlight-color: transparent !important;
+}
+
+@media (max-width: 1280px) {
+  .kiosk-lights-screen.kiosk-room-cards-screen,
+  .kiosk-climate-screen.kiosk-room-cards-screen,
+  .kiosk-rooms-screen.kiosk-room-cards-screen {
+    padding: 34px 38px 132px !important;
+    border-radius: 40px !important;
+  }
+
+  .kiosk-interface-header h1 {
+    font-size: clamp(3.1rem, 5.8vw, 4.4rem) !important;
+  }
+
+  .kiosk-room-card-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 24px !important;
+  }
+
+  .kiosk-room-card {
+    height: clamp(158px, 21vh, 210px) !important;
+    min-height: clamp(158px, 21vh, 210px) !important;
+  }
+
+  .modular-bottom-nav.kiosk-bottom-nav {
+    bottom: 38px !important;
+    width: calc(100vw - 86px) !important;
+    height: 88px !important;
+  }
+
+  .modular-bottom-nav.kiosk-bottom-nav button {
+    min-height: 70px !important;
+  }
+}
+
+.kiosk-portal-bottom-nav {
+  position: fixed !important;
+  left: 50% !important;
+  bottom: 48px !important;
+  z-index: 2147483647 !important;
+  display: grid !important;
+  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+  gap: 10px !important;
+  width: calc(100vw - 126px) !important;
+  height: 100px !important;
+  padding: 10px !important;
+  border: 1px solid rgba(17, 24, 32, 0.08) !important;
+  border-radius: 999px !important;
+  background: rgba(255, 255, 255, 0.96) !important;
+  box-shadow:
+    0 18px 46px rgba(18, 25, 35, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.96) !important;
+  transform: translateX(-50%) !important;
+  pointer-events: auto !important;
+  touch-action: none !important;
+  user-select: none !important;
+  -webkit-user-select: none !important;
+  -webkit-tap-highlight-color: transparent !important;
+}
+
+body.kiosk-screensaver-active .kiosk-portal-bottom-nav {
+  display: none !important;
+  pointer-events: none !important;
+}
+
+.room-modal-backdrop {
+  z-index: 2147483600 !important;
+}
+
+.kiosk-portal-nav-item {
+  display: grid !important;
+  place-items: center !important;
+  min-width: 0 !important;
+  min-height: 80px !important;
+  border-radius: 999px !important;
+  background: #f2f4f6 !important;
+  color: #19212b !important;
+  font-size: clamp(1.14rem, 1.55vw, 1.7rem) !important;
+  font-weight: 950 !important;
+  line-height: 1 !important;
+  cursor: pointer !important;
+  pointer-events: auto !important;
+  touch-action: none !important;
+  user-select: none !important;
+  -webkit-user-select: none !important;
+  -webkit-tap-highlight-color: transparent !important;
+}
+
+.kiosk-portal-nav-item.active {
+  background: linear-gradient(180deg, #ff6535, #ff5426) !important;
+  color: #fff !important;
+  box-shadow: 0 14px 28px rgba(255, 84, 38, 0.3) !important;
+}
+
+.kiosk-portal-nav-item:active {
+  transform: scale(0.98) !important;
+}
+
+@media (max-width: 1280px) {
+  .kiosk-portal-bottom-nav {
+    bottom: 36px !important;
+    width: calc(100vw - 84px) !important;
+    height: 92px !important;
+    padding: 9px !important;
+  }
+
+  .kiosk-portal-nav-item {
+    min-height: 74px !important;
+    font-size: clamp(1rem, 2.2vw, 1.35rem) !important;
+  }
+}
+
+/* Kiosk climate control polish */
+.kiosk-climate-slider-overlay {
+  display: grid !important;
+  place-items: center !important;
+  padding: 40px !important;
+  background:
+    radial-gradient(circle at 50% 40%, rgba(255, 255, 255, 0.74), rgba(247, 248, 249, 0.78) 58%, rgba(232, 236, 239, 0.84)),
+    rgba(246, 248, 250, 0.72) !important;
+  backdrop-filter: blur(18px) !important;
+}
+
+.kiosk-climate-slider-card {
+  position: relative !important;
+  width: min(1320px, calc(100vw - 150px)) !important;
+  min-height: 560px !important;
+  display: grid !important;
+  grid-template-columns: minmax(330px, 0.75fr) minmax(0, 1.25fr) !important;
+  grid-template-rows: minmax(90px, auto) auto auto auto !important;
+  align-items: stretch !important;
+  gap: 22px 64px !important;
+  padding: 62px 72px 56px !important;
+  border: 1px solid rgba(17, 24, 32, 0.08) !important;
+  border-radius: 34px !important;
+  background:
+    radial-gradient(circle at 20% 8%, rgba(255, 255, 255, 0.98), transparent 44%),
+    linear-gradient(145deg, rgba(255, 255, 255, 0.98), rgba(250, 251, 252, 0.94)) !important;
+  box-shadow:
+    0 30px 82px rgba(18, 25, 35, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.96) !important;
+}
+
+.kiosk-climate-slider-card header {
+  grid-column: 1 !important;
+  grid-row: 1 / 5 !important;
+  display: grid !important;
+  justify-items: start !important;
+  align-content: center !important;
+  gap: 14px !important;
+  text-align: left !important;
+}
+
+.kiosk-climate-slider-card header small {
+  order: 1 !important;
+  color: #757d88 !important;
+  font-size: clamp(1.15rem, 1.45vw, 1.55rem) !important;
+  font-weight: 950 !important;
+}
+
+.kiosk-climate-slider-card header strong {
+  order: 2 !important;
+  color: #ff5426 !important;
+  font-size: clamp(6.6rem, 9.4vw, 10.8rem) !important;
+  font-weight: 950 !important;
+  line-height: 0.76 !important;
+  letter-spacing: 0 !important;
+}
+
+.kiosk-climate-slider-card header span {
+  order: 3 !important;
+  color: #6d7480 !important;
+  font-size: clamp(1.1rem, 1.32vw, 1.35rem) !important;
+  font-weight: 950 !important;
+}
+
+.kiosk-climate-slider-card input[type="range"] {
+  grid-column: 2 !important;
+  grid-row: 1 !important;
+  align-self: center !important;
+  width: 100% !important;
+  height: 16px !important;
+  appearance: none !important;
+  border-radius: 999px !important;
+  background: linear-gradient(90deg, #ff5426 0 var(--kiosk-temp-progress, 55%), #e6eaee var(--kiosk-temp-progress, 55%) 100%) !important;
+  accent-color: #ff5426 !important;
+  touch-action: none !important;
+}
+
+.kiosk-climate-slider-card input[type="range"]::-webkit-slider-thumb {
+  width: 72px !important;
+  height: 72px !important;
+  appearance: none !important;
+  border: 5px solid #fff !important;
+  border-radius: 999px !important;
+  background: #fff !important;
+  box-shadow:
+    0 14px 30px rgba(18, 25, 35, 0.2),
+    inset 0 0 0 1px rgba(18, 25, 35, 0.08) !important;
+}
+
+.kiosk-climate-slider-card p {
+  grid-column: 2 !important;
+  grid-row: 2 !important;
+  display: flex !important;
+  justify-content: space-between !important;
+  gap: 0 !important;
+  margin: -12px 4px 0 !important;
+  color: #6d7480 !important;
+  font-size: clamp(1.05rem, 1.25vw, 1.28rem) !important;
+  font-weight: 950 !important;
+}
+
+.kiosk-climate-mode-row {
+  grid-column: 2 !important;
+  grid-row: 3 !important;
+  justify-self: stretch !important;
+  display: grid !important;
+  grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+  overflow: hidden !important;
+  min-height: 92px !important;
+  border-radius: 999px !important;
+  background: #eef1f4 !important;
+  box-shadow: inset 0 0 0 1px rgba(18, 25, 35, 0.05) !important;
+}
+
+.kiosk-climate-mode-row button {
+  min-height: 92px !important;
+  border: 0 !important;
+  border-right: 1px solid rgba(18, 25, 35, 0.06) !important;
+  background: transparent !important;
+  color: #17202a !important;
+  font: inherit !important;
+  font-size: clamp(1.05rem, 1.18vw, 1.28rem) !important;
+  font-weight: 950 !important;
+}
+
+.kiosk-climate-mode-row button.active {
+  background: linear-gradient(180deg, #ff6b3a, #ff5426) !important;
+  color: #fff !important;
+  box-shadow: 0 14px 28px rgba(255, 84, 38, 0.28) !important;
+}
+
+.kiosk-climate-slider-card footer {
+  grid-column: 2 !important;
+  grid-row: 4 !important;
+  align-self: start !important;
+  justify-self: start !important;
+  color: #ff5426 !important;
+  font-size: clamp(1rem, 1.1vw, 1.18rem) !important;
+  font-weight: 950 !important;
+  text-align: left !important;
+}
+
+.kiosk-climate-close {
+  top: 42px !important;
+  right: 42px !important;
+  width: 70px !important;
+  height: 70px !important;
+  border-radius: 999px !important;
+  background: rgba(255, 255, 255, 0.96) !important;
+  box-shadow: 0 16px 40px rgba(18, 25, 35, 0.13) !important;
+}
+
+@media (max-width: 1280px) {
+  .kiosk-climate-slider-card {
+    width: min(1050px, calc(100vw - 100px)) !important;
+    min-height: 460px !important;
+    grid-template-columns: minmax(250px, 0.76fr) minmax(0, 1.24fr) !important;
+    gap: 18px 42px !important;
+    padding: 44px 52px 40px !important;
+  }
+
+  .kiosk-climate-slider-card header strong {
+    font-size: clamp(5.5rem, 8.6vw, 8rem) !important;
+  }
+
+  .kiosk-climate-mode-row,
+  .kiosk-climate-mode-row button {
+    min-height: 76px !important;
+  }
+}

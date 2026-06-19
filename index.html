@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AIX Home — Energy Control</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Rajdhani:wght@400;500;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet" />
+  </head>
+  <body>
+    <script>
+      (function () {
+        var host = window.location.hostname;
+        var isLocalCallback = (host === 'localhost' || host === '127.0.0.1') && window.location.port === '3000';
+        var hasOAuthHash = window.location.hash && window.location.hash.indexOf('access_token=') !== -1;
+        if (isLocalCallback && hasOAuthHash) {
+          window.location.replace('https://aix-smarthome.vercel.app/?connect=1' + window.location.hash);
+        }
+      })();
+    </script>
+    <div id="root"></div>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+</html>

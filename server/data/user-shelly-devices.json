@@ -1,0 +1,52 @@
+{
+  "devices": [
+    {
+      "id": "shellyblugwg3-34cdb07796f0",
+      "modelName": "s3gw-1dbt001",
+      "name": "Shelly BLU Gateway",
+      "ip": "10.42.0.20"
+    },
+    {
+      "id": "licht-1",
+      "deviceType": "light",
+      "modelName": "shelly2pmg3-28372f33fa0c",
+      "name": "Licht-1",
+      "ip": "10.42.0.119"
+    },
+    {
+      "id": "543204587614",
+      "deviceType": "plug",
+      "modelName": "shelly1pmg3-543204587614",
+      "name": "Socket-1",
+      "ip": "10.42.0.66"
+    },
+    {
+      "id": "dcda0cde3f40",
+      "deviceType": "plug",
+      "modelName": "shelly1pmg3-dcda0cde3f40",
+      "name": "Computers",
+      "ip": "10.42.0.177"
+    },
+    {
+      "id": "d885ac147b98",
+      "deviceType": "plug",
+      "modelName": "shellyplugsg3-d885ac147b98",
+      "name": "Shelly Plug S Gen3",
+      "ip": "10.42.0.130"
+    },
+    {
+      "id": "d885ac1882f0",
+      "deviceType": "plug",
+      "modelName": "shellyplugsg3-d885ac1882f0",
+      "name": "Shelly Plug S Gen3",
+      "ip": "10.42.0.211"
+    },
+    {
+      "id": "d885ac187f9c",
+      "deviceType": "plug",
+      "modelName": "shellyplugsg3-d885ac187f9c",
+      "name": "Shelly Plug S Gen3",
+      "ip": "10.42.0.65"
+    }
+  ]
+}
