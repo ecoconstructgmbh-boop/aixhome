@@ -3,7 +3,9 @@ import dotenv from 'dotenv'
 import dgram from 'dgram'
 import fs from 'fs'
 import path from 'path'
+import { execFile } from 'child_process'
 import { timingSafeEqual } from 'crypto'
+import { promisify } from 'util'
 import { fileURLToPath } from 'url'
 import { siteData } from './siteData.js'
 import { shellyGateways } from './shellyGateways.js'
@@ -33,8 +35,11 @@ dotenv.config({ path: path.join(rootDir, '.env') })
 const distDir = path.join(rootDir, 'dist')
 const apiKeyPath = path.join(rootDir, 'server', 'api-key.txt')
 const userShellyDevicesPath = path.join(rootDir, 'server', 'data', 'user-shelly-devices.json')
+const userBleSensorsPath = path.join(rootDir, 'server', 'data', 'user-ble-sensors.json')
+const provisioningLockPath = '/tmp/aixbox-provisioning.lock'
 
 const app = express()
+const execFileAsync = promisify(execFile)
 const port = process.env.PORT || 3001
 const oauthCallbackPort = process.env.OAUTH_CALLBACK_PORT || 3000
 const ollamaUrl = process.env.OLLAMA_URL || 'http://127.0.0.1:11434'
@@ -282,6 +287,35 @@ app.get('/api/shelly/discover', async (_req, res) => {
     res.json({ devices: discovered })
   } catch (error) {
     res.status(502).json({ devices: [], error: error.message })
+  }
+})
+
+app.get('/api/shelly/provisioning/scan', async (_req, res) => {
+  try {
+    await removeStaleProvisioningLock()
+    const setupCandidates = await discoverShellyProvisioningCandidates()
+    const networkDevices = await discoverShellyDevices().catch(() => [])
+    const configuredDevices = await discoverConfiguredShellyDevices().catch(() => [])
+    res.json({
+      devices: networkDevices,
+      candidates: setupCandidates,
+      configuredDevices,
+      hub: {
+        linux: process.platform === 'linux',
+        bleRpcHelper: Boolean(process.env.SHELLY_BLE_RPC_COMMAND),
+      },
+    })
+  } catch (error) {
+    res.status(502).json({ devices: [], candidates: [], error: error.message })
+  }
+})
+
+app.post('/api/shelly/provisioning/provision', async (req, res) => {
+  try {
+    const result = await provisionShellyCandidate(req.body || {})
+    res.json(result)
+  } catch (error) {
+    res.status(400).json({ ok: false, error: error.message })
   }
 })
 
@@ -1035,11 +1069,534 @@ async function removeUserShellyDevice(id) {
   return before - next.length
 }
 
-async function discoverShellyDevices() {
-  const mdnsCandidates = await discoverShellyMdns().catch((error) => {
-    console.warn(`Shelly mDNS discovery failed: ${error.message}`)
-    return []
+async function discoverShellyProvisioningCandidates() {
+  const [wifiCandidates, bleCandidates] = await Promise.all([
+    scanShellySetupWifi().catch((error) => [{ source: 'wifi-ap', error: error.message }]),
+    scanShellyBle().catch((error) => [{ source: 'ble', error: error.message }]),
+  ])
+  const byKey = new Map()
+  ;[...wifiCandidates, ...bleCandidates].forEach((candidate) => {
+    if (!candidate || candidate.error) return
+    const key = normalizeKey(candidate.address || candidate.bssid || candidate.ssid || candidate.name || candidate.id)
+    if (!key || byKey.has(key)) return
+    byKey.set(key, candidate)
   })
+  return [...byKey.values()].sort((a, b) => String(a.name || a.ssid).localeCompare(String(b.name || b.ssid)))
+}
+
+async function scanShellySetupWifi() {
+  if (process.platform !== 'linux') return []
+  const scanSession = await prepareShellySetupWifiScan()
+  try {
+    const scanTargets = scanSession.interfaces.length ? scanSession.interfaces : [{ device: '', connection: '' }]
+    const scans = await Promise.all(scanTargets.map(async (iface) => {
+      const args = [
+        '-t',
+        '-f',
+        'SSID,BSSID,SIGNAL,SECURITY,IN-USE',
+        'dev',
+        'wifi',
+        'list',
+      ]
+      if (iface.device) args.push('ifname', iface.device)
+      args.push('--rescan', 'yes')
+      const { stdout } = await runNmcliRoot(args, 15000)
+      return { iface, stdout }
+    }))
+
+    return scans
+      .flatMap(({ iface, stdout }) => stdout
+        .split(/\r?\n/)
+        .map(parseNmcliWifiLine)
+        .filter((item) => item?.ssid && /shelly/i.test(item.ssid))
+        .map((item) => ({
+          id: createSafeShellyId(item.ssid || item.bssid),
+          source: 'wifi-ap',
+          kind: detectShellyProvisioningKind(item.ssid),
+          name: item.ssid,
+          ssid: item.ssid,
+          bssid: item.bssid,
+          iface: iface.device || '',
+          restoreConnection: iface.connection || '',
+          signal: Number(item.signal) || 0,
+          security: item.security || '',
+          setupIp: '192.168.33.1',
+          provisioning: true,
+        })))
+  } finally {
+    await restoreShellySetupWifiScan(scanSession)
+  }
+}
+
+async function prepareShellySetupWifiScan() {
+  const interfaces = await listWifiInterfaces()
+  const hubApName = process.env.VITE_AIX_HUB_WIFI_SSID || 'AixBox-2'
+  const hubAp = interfaces.find((iface) => iface.connection === hubApName)
+  const hasWiredUplink = await hasConnectedEthernet()
+  if (!hubAp || !hasWiredUplink) return { interfaces, restore: null }
+
+  await createProvisioningLock()
+  await runNmcliRoot(['connection', 'modify', hubApName, 'connection.autoconnect', 'no'], 8000).catch(() => null)
+  await runNmcliRoot(['connection', 'down', hubApName], 12000).catch(() => null)
+  await runNmcliRoot(['device', 'set', hubAp.device, 'autoconnect', 'no'], 8000).catch(() => null)
+  await runNmcliRoot(['device', 'disconnect', hubAp.device], 8000).catch(() => null)
+  await delay(3000)
+
+  const nextInterfaces = await listWifiInterfaces().catch(() => interfaces)
+  const scanInterfaces = nextInterfaces.length ? nextInterfaces : [{ ...hubAp, connection: '' }]
+  return {
+    interfaces: scanInterfaces.map((iface) => (
+      iface.device === hubAp.device ? { ...iface, restoreConnection: hubApName } : iface
+    )),
+    restore: {
+      device: hubAp.device,
+      connection: hubApName,
+    },
+  }
+}
+
+async function restoreShellySetupWifiScan(scanSession) {
+  if (!scanSession?.restore) return
+  const { device, connection } = scanSession.restore
+  await removeProvisioningLock()
+  await runNmcliRoot(['device', 'disconnect', device], 8000).catch(() => null)
+  await runNmcliRoot(['device', 'set', device, 'autoconnect', 'yes'], 8000).catch(() => null)
+  await runNmcliRoot(['connection', 'modify', connection, 'connection.autoconnect', 'yes'], 8000).catch(() => null)
+  await runNmcliRoot(['connection', 'up', connection, 'ifname', device], 15000).catch(() => null)
+}
+
+async function scanShellyBle() {
+  if (process.platform !== 'linux') return []
+  await ensureBluetoothReady()
+  const scanScript = [
+    "printf 'menu scan\\ntransport le\\nback\\nscan on\\n' | bluetoothctl >/tmp/aixbox-ble-scan.log 2>&1 &",
+    'scan_pid=$!',
+    'sleep 12',
+    "printf 'scan off\\n' | bluetoothctl >/dev/null 2>&1 || true",
+    'wait $scan_pid 2>/dev/null || true',
+    'cat /tmp/aixbox-ble-scan.log',
+    'bluetoothctl devices',
+  ].join('; ')
+  const { stdout } = await runHubCommand('bash', ['-lc', scanScript], 18000)
+  return stdout
+    .split(/\r?\n/)
+    .map((line) => {
+      const match = line.match(/(?:Device|NEW\]\s+Device)\s+([0-9A-F:]{17})\s+(.+)$/i)
+      if (!match) return null
+      const name = match[2].trim()
+      if (!/shelly|blu|sbbt|sbht|trv/i.test(name)) return null
+      return {
+        id: createSafeShellyId(name || match[1]),
+        source: 'ble',
+        kind: detectShellyProvisioningKind(name),
+        name,
+        address: match[1],
+        provisioning: true,
+      }
+    })
+    .filter(Boolean)
+}
+
+async function ensureBluetoothReady() {
+  await runHubCommand('rfkill', ['unblock', 'bluetooth'], 5000).catch(() => null)
+  await runHubCommand('systemctl', ['start', 'bluetooth'], 8000).catch(() => null)
+  await runHubCommand('bluetoothctl', ['power', 'on'], 8000).catch(() => null)
+}
+
+async function provisionShellyCandidate(input) {
+  await removeStaleProvisioningLock()
+  const candidate = input.candidate || {}
+  const wifiSsid = String(input.wifiSsid || '').trim()
+  const wifiPassword = String(input.wifiPassword || '')
+  const deviceType = normalizeShellyDeviceType(input.deviceType)
+  const name = String(input.name || candidate.name || candidate.ssid || 'Shelly device').trim()
+
+  if (!candidate.source && input.ip) {
+    const saved = await addUserShellyDevice({ ip: input.ip, name, deviceType })
+    return { ok: true, path: 'ip', device: await readShellyDevice(saved), saved }
+  }
+
+  if (candidate.kind === 'blu') {
+    const sensor = await addUserBleSensor({
+      id: candidate.address || candidate.id || name,
+      name,
+      address: candidate.address || '',
+      modelName: candidate.name || 'Shelly BLU',
+    })
+    return {
+      ok: true,
+      path: 'ble-sensor',
+      sensor,
+      message: 'Shelly BLU was added as a BLE sensor. It does not receive Wi-Fi credentials.',
+    }
+  }
+
+  if (!wifiSsid) throw new Error('Home Wi-Fi name is required for provisioning.')
+
+  const attempts = []
+  if (candidate.source === 'ble' || candidate.address) {
+    attempts.push(() => provisionShellyViaBleRpc(candidate, { wifiSsid, wifiPassword }))
+  }
+  attempts.push(() => provisionShellyViaWifiAp(candidate, { wifiSsid, wifiPassword }))
+
+  let lastError = null
+  for (const attempt of attempts) {
+    try {
+      const provisioned = await attempt()
+      const device = await waitForProvisionedShelly(provisioned, name, deviceType)
+      return { ok: true, path: provisioned.path, device, provisioned }
+    } catch (error) {
+      lastError = error
+    }
+  }
+  throw lastError || new Error('Shelly provisioning failed.')
+}
+
+async function provisionShellyViaBleRpc(candidate, wifiConfig) {
+  const helper = process.env.SHELLY_BLE_RPC_COMMAND
+  if (!helper) throw new Error('BLE RPC helper is not configured on this hub.')
+  const payload = JSON.stringify({
+    address: candidate.address,
+    method: 'Wifi.SetConfig',
+    params: shellyWifiConfigParams(wifiConfig),
+  })
+  const { stdout } = await runHubCommand(helper, [payload], 30000)
+  return {
+    path: 'ble-rpc',
+    candidate,
+    result: stdout.trim(),
+  }
+}
+
+async function provisionShellyViaWifiAp(candidate, wifiConfig) {
+  if (process.platform !== 'linux') throw new Error('Wi-Fi AP provisioning must run on the Linux hub.')
+  let ssid = candidate.ssid || candidate.name
+  if (!ssid) throw new Error('Shelly setup Wi-Fi network was not found.')
+  const provisionInterface = await chooseProvisionWifiInterface(candidate)
+  await createProvisioningLock()
+  try {
+    await prepareProvisionWifiInterface(provisionInterface)
+    const freshSetupNetwork = await findShellySetupNetwork(provisionInterface.device, candidate)
+    ssid = freshSetupNetwork?.ssid || ssid
+    const connectArgs = ['device', 'wifi', 'connect', ssid, 'ifname', provisionInterface.device]
+    if (freshSetupNetwork?.bssid) connectArgs.push('bssid', freshSetupNetwork.bssid)
+    await runNmcliRoot(connectArgs, 30000)
+
+    const setupDevice = { ip: candidate.setupIp || '192.168.33.1' }
+    let rpcResult = null
+    rpcResult = await callShellyRpc(setupDevice, 'Wifi.SetConfig', shellyWifiConfigParams(wifiConfig))
+      .catch(() => callShellyRpc(setupDevice, 'WiFi.SetConfig', shellyWifiConfigParams(wifiConfig)))
+      .catch(() => provisionLegacyShellyWifi(setupDevice.ip, wifiConfig))
+    await callShellyRpc(setupDevice, 'Shelly.Reboot', {}).catch(() => null)
+    return {
+      path: 'wifi-ap',
+      candidate: { ...candidate, ssid, bssid: freshSetupNetwork?.bssid || candidate.bssid },
+      iface: provisionInterface.device,
+      result: rpcResult,
+    }
+  } finally {
+    await removeProvisioningLock()
+    await restoreProvisionWifiInterface(provisionInterface)
+  }
+}
+
+async function findShellySetupNetwork(device, candidate = {}) {
+  const wanted = normalizeKey(candidate.ssid || candidate.name || candidate.id)
+  await runNmcliRoot(['device', 'wifi', 'rescan', 'ifname', device], 12000).catch(() => null)
+  await delay(2500)
+  const { stdout } = await runNmcliRoot([
+    '-t',
+    '-f',
+    'SSID,BSSID,SIGNAL,SECURITY,IN-USE',
+    'device',
+    'wifi',
+    'list',
+    'ifname',
+    device,
+    '--rescan',
+    'yes',
+  ], 18000)
+  const networks = stdout
+    .split(/\r?\n/)
+    .map(parseNmcliWifiLine)
+    .filter((item) => item?.ssid && /shelly/i.test(item.ssid))
+    .sort((a, b) => (Number(b.signal) || 0) - (Number(a.signal) || 0))
+  const exact = networks.find((item) => normalizeKey(item.ssid) === wanted)
+  const bssid = networks.find((item) => normalizeKey(item.bssid) === normalizeKey(candidate.bssid))
+  const selected = exact || bssid || networks[0]
+  if (!selected) {
+    throw new Error(`Shelly setup Wi-Fi network was not found on ${device}. Put the Shelly device into setup mode and scan again.`)
+  }
+  return selected
+}
+
+async function createProvisioningLock() {
+  await fs.promises.writeFile(provisioningLockPath, String(Date.now()), 'utf8').catch(() => null)
+}
+
+async function removeProvisioningLock() {
+  await fs.promises.rm(provisioningLockPath, { force: true }).catch(() => null)
+}
+
+async function removeStaleProvisioningLock(maxAgeMs = 120000) {
+  try {
+    const stat = await fs.promises.stat(provisioningLockPath)
+    if (Date.now() - stat.mtimeMs > maxAgeMs) await removeProvisioningLock()
+  } catch {}
+}
+
+async function prepareProvisionWifiInterface(provisionInterface) {
+  if (provisionInterface.restoreConnection) {
+    await runNmcli(['connection', 'modify', provisionInterface.restoreConnection, 'connection.autoconnect', 'no'], 8000).catch(() => null)
+    await runNmcli(['connection', 'down', provisionInterface.restoreConnection], 12000).catch(() => null)
+  }
+  await runNmcli(['device', 'set', provisionInterface.device, 'autoconnect', 'no'], 8000).catch(() => null)
+  await runNmcli(['device', 'disconnect', provisionInterface.device], 8000).catch(() => null)
+  await delay(1500)
+}
+
+async function waitForProvisionedShelly(provisioned, name, deviceType) {
+  const startedAt = Date.now()
+  const candidateKey = normalizeKey([
+    provisioned?.candidate?.id,
+    provisioned?.candidate?.name,
+    provisioned?.candidate?.ssid,
+    provisioned?.candidate?.address,
+  ].filter(Boolean).join(' '))
+  while (Date.now() - startedAt < 60000) {
+    await delay(3000)
+    const discovered = await discoverShellyDevices().catch(() => [])
+    const match = discovered.find((device) => {
+      const source = normalizeKey([device.id, device.name, device.modelName].filter(Boolean).join(' '))
+      return candidateKey && (source.includes(candidateKey) || candidateKey.includes(source))
+    }) || discovered[0]
+    if (match?.ip) {
+      const saved = await addUserShellyDevice({
+        ...match,
+        name: name || match.name,
+        deviceType,
+      })
+      return readShellyDevice(saved)
+    }
+  }
+  throw new Error('Wi-Fi credentials were sent, but the Shelly did not appear on the home network yet.')
+}
+
+async function chooseProvisionWifiInterface(candidate = {}) {
+  if (process.env.SHELLY_PROVISION_WIFI_IFACE) {
+    return {
+      device: process.env.SHELLY_PROVISION_WIFI_IFACE,
+      restoreConnection: process.env.SHELLY_PROVISION_RESTORE_CONNECTION || process.env.VITE_AIX_HUB_WIFI_SSID || 'AixBox-2',
+    }
+  }
+  const wifi = await listWifiInterfaces()
+  const hubApName = process.env.VITE_AIX_HUB_WIFI_SSID || 'AixBox-2'
+  const scannedInterface = candidate.iface ? wifi.find((item) => item.device === candidate.iface) : null
+  const scannedConnection = candidate.restoreConnection || scannedInterface?.connection || ''
+  const scannedIsHomeUplink = scannedInterface && scannedConnection && scannedConnection !== hubApName
+  const hasWiredUplink = await hasConnectedEthernet()
+  const accessPoint = wifi.find((item) => item.connection === hubApName)
+  if (accessPoint) return { device: accessPoint.device, restoreConnection: accessPoint.connection }
+  const disconnectedProvisionAdapter = wifi.find((item) => item.device !== candidate.iface && item.state !== 'connected')
+  if (disconnectedProvisionAdapter) return { device: disconnectedProvisionAdapter.device, restoreConnection: '' }
+  const secondaryAdapter = wifi.find((item) => item.device !== candidate.iface)
+  if (secondaryAdapter) return { device: secondaryAdapter.device, restoreConnection: secondaryAdapter.connection || '' }
+  if (candidate.iface) {
+    if (scannedIsHomeUplink && !hasWiredUplink) {
+      throw new Error('Shelly setup Wi-Fi was seen on the home Wi-Fi adapter. Connect LAN or the second provisioning antenna, so the hub does not disconnect itself.')
+    }
+    return {
+      device: candidate.iface,
+      restoreConnection: scannedConnection,
+    }
+  }
+  const disconnected = wifi.find((item) => item.state !== 'connected')
+  if (disconnected) return { device: disconnected.device, restoreConnection: '' }
+  if (wifi.length > 1) return { device: wifi[wifi.length - 1].device, restoreConnection: wifi[wifi.length - 1].connection }
+  throw new Error('Second Wi-Fi adapter was not found. Connect the provisioning antenna or set SHELLY_PROVISION_WIFI_IFACE.')
+}
+
+async function listWifiInterfaces() {
+  const { stdout } = await runHubCommand('nmcli', ['-t', '-f', 'DEVICE,TYPE,STATE,CONNECTION', 'device', 'status'], 5000)
+  return stdout
+    .split(/\r?\n/)
+    .map((line) => splitNmcliLine(line))
+    .filter((parts) => parts[1] === 'wifi')
+    .map((parts) => ({
+      device: parts[0],
+      state: parts[2] || '',
+      connection: parts[3] || '',
+    }))
+}
+
+async function hasConnectedEthernet() {
+  try {
+    const { stdout } = await runHubCommand('nmcli', ['-t', '-f', 'DEVICE,TYPE,STATE,CONNECTION', 'device', 'status'], 5000)
+    return stdout
+      .split(/\r?\n/)
+      .map((line) => splitNmcliLine(line))
+      .some((parts) => parts[1] === 'ethernet' && parts[2] === 'connected')
+  } catch {
+    return false
+  }
+}
+
+async function restoreProvisionWifiInterface(provisionInterface) {
+  await runNmcli(['device', 'disconnect', provisionInterface.device], 8000).catch(() => null)
+  await runNmcli(['device', 'set', provisionInterface.device, 'autoconnect', 'yes'], 8000).catch(() => null)
+  if (provisionInterface.restoreConnection) {
+    await runNmcli(['connection', 'modify', provisionInterface.restoreConnection, 'connection.autoconnect', 'yes'], 8000).catch(() => null)
+    await runNmcli(['connection', 'up', provisionInterface.restoreConnection, 'ifname', provisionInterface.device], 15000).catch(() => null)
+  }
+}
+
+async function runNmcli(args, timeoutMs = 10000) {
+  try {
+    return await runHubCommand('nmcli', args, timeoutMs)
+  } catch (error) {
+    if (!/not authorized|permission|secrets were required/i.test(error.message)) throw error
+    return runNmcliRoot(args, timeoutMs)
+  }
+}
+
+async function runNmcliRoot(args, timeoutMs = 10000) {
+  return runHubCommand('sudo', ['-n', 'nmcli', ...args], timeoutMs)
+}
+
+function shellyWifiConfigParams({ wifiSsid, wifiPassword }) {
+  return {
+    config: {
+      sta: {
+        enable: true,
+        ssid: wifiSsid,
+        pass: wifiPassword,
+      },
+      ap: {
+        enable: false,
+      },
+    },
+  }
+}
+
+async function provisionLegacyShellyWifi(ip, { wifiSsid, wifiPassword }) {
+  const url = new URL(`http://${ip}/settings/sta`)
+  url.searchParams.set('enabled', '1')
+  url.searchParams.set('ssid', wifiSsid)
+  url.searchParams.set('key', wifiPassword)
+  const response = await fetchWithTimeout(url.toString(), null, 10000)
+  if (!response.ok) throw new Error(`Legacy Shelly setup returned ${response.status}`)
+  return response.json().catch(() => ({ ok: true }))
+}
+
+async function addUserBleSensor(input) {
+  const sensor = {
+    id: createSafeShellyId(input.id || input.address || input.name),
+    name: String(input.name || 'Shelly BLU sensor').trim(),
+    address: String(input.address || '').trim(),
+    modelName: String(input.modelName || 'Shelly BLU').trim(),
+    deviceType: 'ble-sensor',
+    addedAt: new Date().toISOString(),
+  }
+  const sensors = await readUserBleSensors()
+  const existingIndex = sensors.findIndex((item) => (
+    normalizeKey(item.id) === normalizeKey(sensor.id) ||
+    (sensor.address && normalizeKey(item.address) === normalizeKey(sensor.address))
+  ))
+  if (existingIndex >= 0) sensors[existingIndex] = { ...sensors[existingIndex], ...sensor }
+  else sensors.push(sensor)
+  await fs.promises.mkdir(path.dirname(userBleSensorsPath), { recursive: true })
+  await fs.promises.writeFile(userBleSensorsPath, JSON.stringify({ sensors }, null, 2), 'utf8')
+  return sensor
+}
+
+async function readUserBleSensors() {
+  try {
+    const raw = await fs.promises.readFile(userBleSensorsPath, 'utf8')
+    const parsed = JSON.parse(raw)
+    return Array.isArray(parsed.sensors) ? parsed.sensors : []
+  } catch (error) {
+    if (error.code !== 'ENOENT') console.warn(`BLE sensors could not be loaded: ${error.message}`)
+    return []
+  }
+}
+
+function detectShellyProvisioningKind(value = '') {
+  const source = String(value || '').toLowerCase()
+  if (source.includes('blu') || source.includes('sbbt') || source.includes('sbht') || source.includes('bthome')) return 'blu'
+  if (source.includes('plus') || source.includes('gen2') || source.includes('gen3') || source.includes('g3') || source.includes('mini') || source.includes('pro')) return 'gen2'
+  return 'legacy'
+}
+
+function parseNmcliWifiLine(line = '') {
+  const [ssid, bssid, signal, security, inUse] = splitNmcliLine(line)
+  if (!ssid) return null
+  return {
+    ssid,
+    bssid,
+    signal,
+    security,
+    inUse,
+  }
+}
+
+function splitNmcliLine(line = '') {
+  const fields = []
+  let current = ''
+  let escaped = false
+  for (const char of String(line)) {
+    if (escaped) {
+      current += char
+      escaped = false
+      continue
+    }
+    if (char === '\\') {
+      escaped = true
+      continue
+    }
+    if (char === ':') {
+      fields.push(current)
+      current = ''
+      continue
+    }
+    current += char
+  }
+  fields.push(current)
+  return fields
+}
+
+async function runHubCommand(command, args = [], timeoutMs = 10000) {
+  return execFileAsync(command, args, {
+    timeout: timeoutMs,
+    maxBuffer: 1024 * 1024,
+    windowsHide: true,
+  })
+}
+
+function delay(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+function fetchWithTimeout(url, options = {}, timeoutMs = 12000) {
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(), timeoutMs)
+  return fetch(url, {
+    ...options,
+    signal: controller.signal,
+  }).finally(() => clearTimeout(timeout))
+}
+
+async function discoverShellyDevices() {
+  const [socketMdnsCandidates, avahiMdnsCandidates] = await Promise.all([
+    discoverShellyMdns().catch((error) => {
+      console.warn(`Shelly mDNS discovery failed: ${error.message}`)
+      return []
+    }),
+    discoverShellyAvahi().catch((error) => {
+      console.warn(`Shelly Avahi discovery failed: ${error.message}`)
+      return []
+    }),
+  ])
+  const mdnsCandidates = dedupeDevicesByIp([...socketMdnsCandidates, ...avahiMdnsCandidates])
   const mdnsDevices = (await Promise.all(mdnsCandidates.map(async (device) => {
     const enriched = await enrichShellyDeviceInfo(device)
     const status = await readShellyDevice(enriched)
@@ -1061,6 +1618,66 @@ async function discoverShellyDevices() {
     })
   })
   return [...byIp.values()].sort((a, b) => String(a.name || a.id).localeCompare(String(b.name || b.id)))
+}
+
+async function discoverConfiguredShellyDevices() {
+  const knownDevices = await getConfiguredShellyDevices()
+  const avahiDevices = await discoverShellyAvahi().catch(() => [])
+  const visibleIps = new Set(avahiDevices.map((device) => device.ip).filter(Boolean))
+  const onlineKnownDevices = (await Promise.all(knownDevices.map(async (device) => {
+    const status = await readShellyDevice(device)
+    const visible = status.online || visibleIps.has(device.ip)
+    return visible ? {
+      ...device,
+      configured: true,
+      online: true,
+      output: Boolean(status.raw?.['switch:0']?.output),
+    } : null
+  }))).filter(Boolean)
+  return onlineKnownDevices.sort((a, b) => String(a.name || a.id).localeCompare(String(b.name || b.id)))
+}
+
+async function discoverShellyAvahi(timeoutMs = 6500) {
+  if (process.platform !== 'linux') return []
+  const { stdout } = await runHubCommand('avahi-browse', ['-rt', '_shelly._tcp'], timeoutMs)
+  const devices = []
+  let current = null
+  stdout.split(/\r?\n/).forEach((line) => {
+    const serviceMatch = line.match(/^=\s+(.+?)\s+(IPv4|IPv6)\s+(.+?)\s+_shelly\._tcp\s+local/i)
+    if (serviceMatch) {
+      current = {
+        iface: serviceMatch[1].trim(),
+        family: serviceMatch[2],
+        service: serviceMatch[3].trim(),
+      }
+      return
+    }
+    if (!current || current.family !== 'IPv4') return
+    const hostMatch = line.match(/hostname\s+=\s+\[(.+?)\]/i)
+    if (hostMatch) current.hostname = hostMatch[1]
+    const addressMatch = line.match(/address\s+=\s+\[(.+?)\]/i)
+    if (addressMatch) {
+      const ip = addressMatch[1]
+      devices.push({
+        id: createSafeShellyId(current.hostname || current.service || ip),
+        modelName: createSafeShellyId(current.service || current.hostname || ip),
+        name: current.service || current.hostname || `Shelly ${ip}`,
+        ip,
+        iface: current.iface,
+      })
+      current = null
+    }
+  })
+  return dedupeDevicesByIp(devices)
+}
+
+function dedupeDevicesByIp(devices = []) {
+  const byIp = new Map()
+  devices.forEach((device) => {
+    if (!device?.ip || byIp.has(device.ip)) return
+    byIp.set(device.ip, device)
+  })
+  return [...byIp.values()]
 }
 
 function isSwitchShellyStatus(status) {

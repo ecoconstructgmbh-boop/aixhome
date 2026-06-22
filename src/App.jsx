@@ -75,9 +75,13 @@ const statsDataCacheStorageKey = 'aix-home-stats-data-cache'
 const appPreferencesStorageKey = 'aix-home-app-preferences'
 const roomControlStateStorageKey = 'aix-home-room-control-state'
 const roomTemperatureHistoryStorageKey = 'aix-home-room-temperature-history'
+const shellyProvisionWifiStorageKey = 'aix-home-shelly-provision-wifi'
 const neutralDeviceRoomId = 'neutral-devices'
 const forceCloudClient = import.meta.env.VITE_CLOUD_CLIENT === 'true'
-const directHubUrl = (import.meta.env.VITE_AIX_HUB_URL || 'http://192.168.212.79:3001').replace(/\/$/, '')
+const directHubUrl = (import.meta.env.VITE_AIX_HUB_URL || 'http://192.168.212.204:3001').replace(/\/$/, '')
+const hubProvisionWifiSsid = import.meta.env.VITE_AIX_HUB_WIFI_SSID || 'AixBox-2'
+const hubProvisionWifiPassword = import.meta.env.VITE_AIX_HUB_WIFI_PASSWORD || '21432143'
+const defaultShellyHomeWifiSsid = import.meta.env.VITE_AIX_HOME_WIFI_SSID || 'EcoConstruct GmbH'
 const shellyCommandTimeoutMs = 8000
 const addDeviceTypeOptions = [
   { id: 'plug', label: 'Socket' },
@@ -3457,81 +3461,88 @@ function ModelPlacementLayer({
 function KioskRoomsScreen({
   devices = [],
   deviceLocks = {},
-  energyOverview,
   onOpenClimate,
   onOpenDevice,
   onOpenHome,
   onOpenLights,
-  onRemoveDeviceFromRoom,
   onSetDeviceEnabled,
-  onSetRoomThermostatTargets,
-  onToggleDevice,
-  onToggleDeviceLock,
-  roomTemp,
-  weather,
 }) {
-  const [roomAssignments, setRoomAssignments] = useState(() => readStoredDeviceRoomAssignments())
-  const [openedRoomId, setOpenedRoomId] = useState('')
-  const rooms = useMemo(() => readStoredDeviceRooms()
-    .filter((room) => room.id !== neutralDeviceRoomId)
-    .map((room) => {
-      const roomDevices = getRealDevicesForRoom(room, devices, roomAssignments)
-      const thermostats = roomDevices.filter((device) => device.kind === 'thermostat')
-      const thermostatTemps = thermostats
-        .map((device) => Number(device.currentC))
-        .filter(Number.isFinite)
-      const currentTemp = thermostatTemps.length
-        ? thermostatTemps.reduce((sum, value) => sum + value, 0) / thermostatTemps.length
-        : null
+  const visibleDevices = useMemo(() => devices
+    .filter((device) => device.live && (device.shellyId || device.kind === 'thermostat'))
+    .map((device) => {
+      const fallbackKind = getDeviceCardKind(device)
+      const isThermostat = device.kind === 'thermostat'
+      const thermostatTarget = Number(device.targetC)
       return {
-        ...room,
-        devices: roomDevices,
-        roomTemp: currentTemp,
-        title: room.name,
+        id: device.id,
+        title: device.title || device.shellyName || device.name || device.id,
+        kindLabel: device.deviceTypeLabel || (isThermostat ? 'Thermostat' : (device.type || 'Device')),
+        image: normalizeDeviceImageForKind(device.customImage || device.image || deviceCardImage(fallbackKind), fallbackKind),
+        enabled: isThermostat ? !(Number.isFinite(thermostatTarget) && thermostatTarget <= 4.5) : Boolean(device.enabled),
+        locked: Boolean(deviceLocks[device.id]?.locked),
+        online: device.online !== false,
+        commandPending: Boolean(device.commandPending),
+        value: isThermostat && device.currentC != null
+          ? `${formatNumber(device.currentC)}°C`
+          : Number.isFinite(Number(device.watts))
+            ? `${formatNumber(device.watts)} W`
+            : '',
       }
-    }), [devices, roomAssignments])
-  const openedRoom = rooms.find((room) => room.id === openedRoomId)
+    }), [devices, deviceLocks])
 
-  const removeRoomDevice = (deviceId) => {
-    const nextAssignments = {
-      ...roomAssignments,
-      [deviceId]: neutralDeviceRoomId,
-    }
-    setRoomAssignments(nextAssignments)
-    writeStoredObject(deviceRoomAssignmentsStorageKey, nextAssignments)
-    onRemoveDeviceFromRoom?.(deviceId)
+  const toggleDevice = (event, device) => {
+    event.stopPropagation()
+    if (device.locked || !device.online) return
+    onSetDeviceEnabled?.(device.id, !device.enabled)
   }
 
   return (
-    <main className="kiosk-rooms-screen kiosk-room-cards-screen">
-      <KioskRoomCards
-        rooms={rooms}
-        eyebrow="Rooms"
-        title="Rooms"
-        countLabel={`${rooms.length} rooms`}
-        variant="rooms"
-        onRoomClick={(room) => setOpenedRoomId(room.id)}
-      />
+    <main className="kiosk-rooms-screen kiosk-devices-screen kiosk-room-cards-screen">
+      <section className="kiosk-device-panel" aria-label="Devices">
+        <header className="kiosk-interface-header">
+          <div>
+            <h1>Devices</h1>
+          </div>
+          <p>{visibleDevices.length} devices</p>
+        </header>
 
-      {openedRoom && typeof document !== 'undefined' && createPortal((
-        <RoomControlModal
-          devices={devices}
-          deviceLocks={deviceLocks}
-          devicesCount={openedRoom.devices.length}
-          energyOverview={energyOverview}
-          onClose={() => setOpenedRoomId('')}
-          onEditDevice={() => {}}
-          onOpenDevice={onOpenDevice}
-          onRemoveDeviceFromRoom={removeRoomDevice}
-          onSetDeviceEnabled={onSetDeviceEnabled}
-          onSetRoomThermostatTargets={onSetRoomThermostatTargets}
-          onToggleDevice={onToggleDevice}
-          onToggleDeviceLock={onToggleDeviceLock}
-          room={openedRoom}
-          roomTemp={Number.isFinite(Number(openedRoom.roomTemp)) ? openedRoom.roomTemp : (Number(roomTemp) || 22)}
-          weather={weather}
-        />
-      ), document.body)}
+        <div className="kiosk-device-grid">
+          {visibleDevices.map((device) => (
+            <button
+              className={`kiosk-device-card${device.enabled ? ' active' : ''}${device.online ? '' : ' offline'}${device.locked ? ' locked' : ''}${device.commandPending ? ' pending' : ''}`}
+              key={device.id}
+              type="button"
+              onClick={() => onOpenDevice?.(device.id)}
+            >
+              <span className={`kiosk-device-status${device.online ? '' : ' off'}`} />
+              {device.locked && <span className="kiosk-device-lock">Lock</span>}
+              <span className="kiosk-device-image">
+                <img src={device.image} alt="" />
+              </span>
+              <strong>{device.title}</strong>
+              <small>{device.kindLabel}</small>
+              {device.value && <em>{device.value}</em>}
+              <span
+                className={`kiosk-device-switch${device.enabled ? ' on' : ''}`}
+                role="switch"
+                aria-checked={device.enabled}
+                aria-label={`${device.title} power`}
+                onClick={(event) => toggleDevice(event, device)}
+                onPointerDown={(event) => event.stopPropagation()}
+              >
+                <b>{device.enabled ? 'On' : 'Off'}</b>
+                <i />
+              </span>
+            </button>
+          ))}
+          {!visibleDevices.length && (
+            <div className="kiosk-device-empty">
+              <strong>No devices</strong>
+              <span>Add Shelly devices from the main app.</span>
+            </div>
+          )}
+        </div>
+      </section>
 
       <BottomNav
         active="rooms"
@@ -3830,7 +3841,7 @@ function BottomNav({ active = 'home', onOpenAutomation, onOpenClimate, onOpenDev
       { id: 'home', label: 'Home', action: onOpenHome },
       { id: 'lights', label: 'Lights', action: onOpenLights },
       { id: 'climate', label: 'Climate', action: onOpenClimate },
-      { id: 'rooms', label: 'Rooms', action: onOpenRooms },
+      { id: 'rooms', label: 'Devices', action: onOpenRooms },
     ]
     : [
       { id: 'home', label: 'Home', action: onOpenHome },
@@ -5239,6 +5250,10 @@ function KioskScreensaver({ connectedDeviceCount = 0, weather, onShortcut }) {
   useEffect(() => {
     if (typeof document === 'undefined') return undefined
     document.body.classList.toggle('kiosk-screensaver-active', visible)
+    if (visible) {
+      setUnlockHintVisible(true)
+      setUnlockProgress(0)
+    }
     return () => {
       document.body.classList.remove('kiosk-screensaver-active')
     }
@@ -5290,11 +5305,32 @@ function KioskScreensaver({ connectedDeviceCount = 0, weather, onShortcut }) {
     event.currentTarget.setPointerCapture?.(event.pointerId)
   }, [showUnlockHint])
 
+  const startUnlockTouch = useCallback((event) => {
+    const touch = event.touches?.[0]
+    if (!touch) return
+    event.preventDefault()
+    event.stopPropagation()
+    showUnlockHint()
+    unlockDragRef.current = {
+      startX: touch.clientX,
+      width: event.currentTarget.getBoundingClientRect().width,
+    }
+  }, [showUnlockHint])
+
   const moveUnlockDrag = useCallback((event) => {
     const drag = unlockDragRef.current
     if (!drag) return
     event.preventDefault()
     const progress = clamp((event.clientX - drag.startX) / Math.max(1, drag.width - 156), 0, 1)
+    setUnlockProgress(progress)
+  }, [])
+
+  const moveUnlockTouch = useCallback((event) => {
+    const drag = unlockDragRef.current
+    const touch = event.touches?.[0]
+    if (!drag || !touch) return
+    event.preventDefault()
+    const progress = clamp((touch.clientX - drag.startX) / Math.max(1, drag.width - 156), 0, 1)
     setUnlockProgress(progress)
   }, [])
 
@@ -5304,6 +5340,19 @@ function KioskScreensaver({ connectedDeviceCount = 0, weather, onShortcut }) {
     event.currentTarget.releasePointerCapture?.(event.pointerId)
     if (!drag) return
     const progress = clamp((event.clientX - drag.startX) / Math.max(1, drag.width - 156), 0, 1)
+    if (progress >= 0.72) {
+      unlockToHome()
+      return
+    }
+    setUnlockProgress(0)
+  }, [unlockToHome])
+
+  const endUnlockTouch = useCallback((event) => {
+    const drag = unlockDragRef.current
+    const touch = event.changedTouches?.[0]
+    unlockDragRef.current = null
+    if (!drag || !touch) return
+    const progress = clamp((touch.clientX - drag.startX) / Math.max(1, drag.width - 156), 0, 1)
     if (progress >= 0.72) {
       unlockToHome()
       return
@@ -5363,6 +5412,10 @@ function KioskScreensaver({ connectedDeviceCount = 0, weather, onShortcut }) {
             aria-valuemax="100"
             aria-valuenow={Math.round(unlockProgress * 100)}
             tabIndex="0"
+            onDoubleClick={unlockToHome}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' || event.key === ' ') unlockToHome()
+            }}
             onPointerDown={startUnlockDrag}
             onPointerMove={moveUnlockDrag}
             onPointerUp={endUnlockDrag}
@@ -5370,6 +5423,9 @@ function KioskScreensaver({ connectedDeviceCount = 0, weather, onShortcut }) {
               unlockDragRef.current = null
               setUnlockProgress(0)
             }}
+            onTouchStart={startUnlockTouch}
+            onTouchMove={moveUnlockTouch}
+            onTouchEnd={endUnlockTouch}
           >
             <span className="kiosk-unlock-thumb" />
             <strong>slide to unlock</strong>
@@ -5412,6 +5468,21 @@ function isCloudClientOrigin() {
 function apiUrl(path) {
   if (!shouldUseDirectHubApi()) return path
   return `${directHubUrl}${path.startsWith('/') ? path : `/${path}`}`
+}
+
+function hubApiUrl(path) {
+  if (typeof window === 'undefined') return path
+  const normalized = path.startsWith('/') ? path : `/${path}`
+  const currentHost = window.location.hostname
+  const hubHost = (() => {
+    try {
+      return new URL(directHubUrl).hostname
+    } catch {
+      return ''
+    }
+  })()
+  if (hubHost && currentHost === hubHost) return normalized
+  return `${directHubUrl}${normalized}`
 }
 
 function shouldUseDirectHubApi() {
@@ -6575,6 +6646,14 @@ function SocketDashboard({
   const [addDeviceMode, setAddDeviceMode] = useState('setup')
   const [advancedAddOpen, setAdvancedAddOpen] = useState(false)
   const [discoveredDevices, setDiscoveredDevices] = useState([])
+  const [provisioningCandidates, setProvisioningCandidates] = useState([])
+  const [configuredScanDevices, setConfiguredScanDevices] = useState([])
+  const [provisioningHub, setProvisioningHub] = useState(null)
+  const [selectedAddDevice, setSelectedAddDevice] = useState(null)
+  const [wifiSetupDraft, setWifiSetupDraft] = useState({
+    ssid: readStoredObject(shellyProvisionWifiStorageKey).ssid || defaultShellyHomeWifiSsid,
+    password: readStoredObject(shellyProvisionWifiStorageKey).password || '',
+  })
   const [addDeviceDraft, setAddDeviceDraft] = useState({ ip: '', name: '', roomId: neutralDeviceRoomId, type: 'plug' })
   const [addDeviceRoomId, setAddDeviceRoomId] = useState(neutralDeviceRoomId)
   const [addDeviceStatus, setAddDeviceStatus] = useState('')
@@ -6773,15 +6852,51 @@ function SocketDashboard({
     setDevicePendingRoomChange(null)
   }
 
+  function resetAddDeviceFlow(roomId = neutralDeviceRoomId) {
+    setAddDeviceMode('setup')
+    setAdvancedAddOpen(false)
+    setDiscoveredDevices([])
+    setProvisioningCandidates([])
+    setConfiguredScanDevices([])
+    setProvisioningHub(null)
+    setSelectedAddDevice(null)
+    setAddDeviceStatus('')
+    setAddDeviceBusy(false)
+    setAddDeviceRoomId(roomId)
+    setAddDeviceDraft({ ip: '', name: '', roomId, type: 'plug' })
+    const storedWifi = readStoredObject(shellyProvisionWifiStorageKey)
+    setWifiSetupDraft({
+      ssid: storedWifi.ssid || defaultShellyHomeWifiSsid,
+      password: storedWifi.password || '',
+    })
+  }
+
+  function selectProvisioningDevice(device) {
+    setSelectedAddDevice({ mode: 'setup', device })
+    setAddDeviceDraft((draft) => ({
+      ...draft,
+      name: draft.name || device.name || device.ssid || '',
+      type: draft.type,
+    }))
+    setAddDeviceStatus('Device selected. Choose type, name, and room.')
+  }
+
+  function selectDiscoveredDevice(device) {
+    const deviceType = normalizeAddDeviceType(device.deviceType || device.kind || device.type || addDeviceDraft.type)
+    setSelectedAddDevice({ mode: 'find', device })
+    setAddDeviceDraft((draft) => ({
+      ...draft,
+      name: draft.name || device.name || device.shellyName || device.id || '',
+      type: deviceType,
+    }))
+    setAddDeviceStatus('Device selected. Choose type, name, and room.')
+  }
+
   async function scanShellyDevices() {
-    if (cloudClient) {
-      setAddDeviceStatus('Device setup is available on the home hub or local Wi-Fi.')
-      return
-    }
     setAddDeviceBusy(true)
-    setAddDeviceStatus('Scanning local network...')
+    setAddDeviceStatus('Linux hub is scanning Shelly devices already on Wi-Fi...')
     try {
-      const response = await fetch(apiUrl('/api/shelly/discover'))
+      const response = await fetch(hubApiUrl('/api/shelly/discover'))
       const data = await response.json()
       if (!response.ok) throw new Error(data.error || 'Scan failed')
       setDiscoveredDevices(data.devices || [])
@@ -6793,7 +6908,101 @@ function SocketDashboard({
     }
   }
 
+  async function scanProvisioningDevices() {
+    setAddDeviceBusy(true)
+    setAddDeviceStatus('Linux hub is scanning BLE and Shelly setup Wi-Fi...')
+    try {
+      const response = await fetch(hubApiUrl('/api/shelly/provisioning/scan'))
+      const data = await response.json()
+      if (!response.ok) throw new Error(data.error || 'Provisioning scan failed')
+      setProvisioningHub(data.hub || null)
+      setProvisioningCandidates(data.candidates || [])
+      setDiscoveredDevices(data.devices || [])
+      setConfiguredScanDevices(data.configuredDevices || [])
+      setSelectedAddDevice(null)
+      const candidateCount = (data.candidates || []).length
+      const networkCount = (data.devices || []).length
+      const configuredCount = (data.configuredDevices || []).length
+      if (candidateCount) setAddDeviceStatus(`${candidateCount} setup device${candidateCount === 1 ? '' : 's'} found.`)
+      else if (networkCount) setAddDeviceStatus(`${networkCount} Shelly device${networkCount === 1 ? '' : 's'} already on Wi-Fi.`)
+      else if (configuredCount) setAddDeviceStatus(`${configuredCount} Shelly device${configuredCount === 1 ? ' is' : 's are'} already added.`)
+      else setAddDeviceStatus('No new Shelly setup devices found yet.')
+    } catch (error) {
+      setAddDeviceStatus(error.message || 'Provisioning scan failed.')
+    } finally {
+      setAddDeviceBusy(false)
+    }
+  }
+
+  async function provisionShellyDevice(candidate) {
+    const targetCandidate = candidate || selectedAddDevice?.device
+    if (!targetCandidate) {
+      setAddDeviceStatus('Select a device first.')
+      return
+    }
+    if (targetCandidate.kind !== 'blu') {
+      if (!wifiSetupDraft.ssid.trim()) {
+        setAddDeviceStatus('Enter the home Wi-Fi name for the Shelly device.')
+        return
+      }
+      writeStoredObject(shellyProvisionWifiStorageKey, {
+        ssid: wifiSetupDraft.ssid.trim(),
+        password: wifiSetupDraft.password,
+      })
+    }
+    setAddDeviceBusy(true)
+    setAddDeviceStatus(targetCandidate.kind === 'blu' ? 'Adding BLE sensor...' : 'Configuring Shelly on the Linux hub...')
+    try {
+      const cleanName = addDeviceDraft.name.trim()
+      const selectedType = normalizeAddDeviceType(addDeviceDraft.type)
+      const targetRoomId = addDeviceDraft.roomId || addDeviceRoomId || neutralDeviceRoomId
+      const response = await fetch(hubApiUrl('/api/shelly/provisioning/provision'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          candidate: targetCandidate,
+          wifiSsid: wifiSetupDraft.ssid.trim(),
+          wifiPassword: wifiSetupDraft.password,
+          name: cleanName || targetCandidate.name || targetCandidate.ssid,
+          deviceType: selectedType,
+        }),
+      })
+      const data = await response.json()
+      if (!response.ok || data.ok === false) throw new Error(data.error || 'Provisioning failed')
+
+      if (data.device?.ip) {
+        const addedDevice = await onAddShellyDevice({
+          ...data.device,
+          ip: data.device.ip,
+          name: cleanName || data.device.name,
+          deviceType: selectedType,
+        })
+        const addedIds = addedDevice?.addedChannelIds?.length ? addedDevice.addedChannelIds : [addedDevice?.id].filter(Boolean)
+        if (targetRoomId && addedIds.length) {
+          setRoomAssignments((current) => ({
+            ...current,
+            ...addedIds.reduce((next, id) => ({ ...next, [id]: targetRoomId }), {}),
+          }))
+        }
+      }
+
+      setHiddenDeviceIds([])
+      setAddDeviceStatus(data.message || 'Device configured and added.')
+      setAddDeviceDraft({ ip: '', name: '', roomId: neutralDeviceRoomId, type: 'plug' })
+      setAddDeviceRoomId(neutralDeviceRoomId)
+      setProvisioningCandidates([])
+      setDiscoveredDevices([])
+      setSelectedAddDevice(null)
+      setAddDeviceOpen(false)
+    } catch (error) {
+      setAddDeviceStatus(error.message || 'Device could not be configured.')
+    } finally {
+      setAddDeviceBusy(false)
+    }
+  }
+
   async function saveShellyDevice(device) {
+    const targetDevice = device || selectedAddDevice?.device || addDeviceDraft
     setAddDeviceBusy(true)
     setAddDeviceStatus('Adding device...')
     try {
@@ -6801,9 +7010,9 @@ function SocketDashboard({
       const selectedType = normalizeAddDeviceType(addDeviceDraft.type)
       const targetRoomId = addDeviceDraft.roomId || addDeviceRoomId || neutralDeviceRoomId
       const addedDevice = await onAddShellyDevice({
-        ...device,
+        ...targetDevice,
         deviceType: selectedType,
-        name: cleanName || device.name,
+        name: cleanName || targetDevice.name,
       })
       const addedIds = addedDevice?.addedChannelIds?.length ? addedDevice.addedChannelIds : [addedDevice?.id].filter(Boolean)
       if (targetRoomId && addedIds.length) {
@@ -6817,6 +7026,7 @@ function SocketDashboard({
       setAddDeviceDraft({ ip: '', name: '', roomId: neutralDeviceRoomId, type: 'plug' })
       setAddDeviceRoomId(neutralDeviceRoomId)
       setDiscoveredDevices([])
+      setSelectedAddDevice(null)
       setAddDeviceOpen(false)
     } catch (error) {
       setAddDeviceStatus(error.message || 'Device could not be added.')
@@ -7028,8 +7238,7 @@ function SocketDashboard({
                     className="device-tile add-device-tile"
                     type="button"
                     onClick={() => {
-                      setAddDeviceRoomId(room.id)
-                      setAddDeviceDraft((draft) => ({ ...draft, roomId: room.id }))
+                      resetAddDeviceFlow(room.id)
                       setAddDeviceOpen(true)
                     }}
                   >
@@ -7222,104 +7431,212 @@ function SocketDashboard({
               <h2 id="add-device-title">Add Shelly device</h2>
               <button type="button" onClick={() => setAddDeviceOpen(false)} aria-label="Close">x</button>
             </header>
+            <div className="add-device-flow-steps" aria-label="Add device steps">
+              <span className={!selectedAddDevice ? 'active' : 'done'}>1. Scan</span>
+              <span className={selectedAddDevice ? 'active' : ''}>2. Configure</span>
+            </div>
             <div className="add-device-mode-tabs" role="tablist" aria-label="Add device mode">
               <button
                 className={addDeviceMode === 'setup' ? 'active' : ''}
                 type="button"
-                onClick={() => setAddDeviceMode('setup')}
+                onClick={() => {
+                  setAddDeviceMode('setup')
+                  setSelectedAddDevice(null)
+                  setAddDeviceStatus('')
+                }}
               >
                 Set up new
               </button>
               <button
                 className={addDeviceMode === 'find' ? 'active' : ''}
                 type="button"
-                onClick={() => setAddDeviceMode('find')}
+                onClick={() => {
+                  setAddDeviceMode('find')
+                  setSelectedAddDevice(null)
+                  setAddDeviceStatus('')
+                }}
               >
                 Already on Wi-Fi
               </button>
             </div>
-            {addDeviceMode === 'setup' ? (
-              <div className="add-device-steps">
-                <p>Use this when the Shelly is new, reset, or has not joined your home Wi-Fi yet.</p>
-                <ol>
-                  <li>Power on the Shelly device and wait for its setup Wi-Fi network to appear.</li>
-                  <li>On this phone, connect to the Shelly setup Wi-Fi network.</li>
-                  <li>Open the Shelly setup page and connect the device to your home Wi-Fi.</li>
-                  <li>Return to this app, reconnect to home Wi-Fi if needed, then find the device.</li>
-                </ol>
-                <div className="add-device-actions">
-                  <a href="http://192.168.33.1" target="_blank" rel="noreferrer">Open Shelly setup</a>
-                  <button
-                    type="button"
-                    disabled={addDeviceBusy}
-                    onClick={() => {
-                      setAddDeviceMode('find')
-                      scanShellyDevices()
-                    }}
-                  >
-                    {addDeviceBusy ? 'Working...' : 'Find device'}
-                  </button>
-                </div>
-              </div>
-            ) : (
+            {!selectedAddDevice ? (
               <>
-                <p>Make sure the Shelly device and this phone are connected to the same Wi-Fi network.</p>
-                <div className="add-device-actions">
-                  <button type="button" disabled={addDeviceBusy} onClick={scanShellyDevices}>
-                    {addDeviceBusy ? 'Working...' : 'Find devices'}
-                  </button>
-                </div>
+                {addDeviceMode === 'setup' ? (
+                  <div className="add-device-steps">
+                    <p>Scan from the Linux hub. It will show new Shelly setup devices nearby, then you choose which one to add.</p>
+                    <div className="add-device-actions">
+                      <button
+                        type="button"
+                        disabled={addDeviceBusy}
+                        onClick={scanProvisioningDevices}
+                      >
+                        {addDeviceBusy ? 'Scanning...' : 'Scan'}
+                      </button>
+                    </div>
+                    {provisioningHub && (
+                      <p className="add-device-hub-status">
+                        {provisioningHub.linux ? `Linux hub ready · ${wifiSetupDraft.ssid}` : 'Open this on the Linux hub for AP provisioning'}
+                      </p>
+                    )}
+                    {provisioningCandidates.length > 0 && (
+                      <div className="add-device-results add-device-provisioning-results">
+                        {provisioningCandidates.map((device) => (
+                          <button
+                            key={`${device.source}-${device.address || device.bssid || device.ssid || device.id}`}
+                            type="button"
+                            disabled={addDeviceBusy}
+                            onClick={() => selectProvisioningDevice(device)}
+                          >
+                            <strong>{device.name || device.ssid || device.id}</strong>
+                            <span>
+                              {device.kind === 'blu'
+                                ? 'Shelly BLU · BLE sensor'
+                                : `${device.source === 'ble' ? 'BLE' : 'Shelly setup Wi-Fi'} · ${device.signal ? `${device.signal}%` : 'ready'}`}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    {discoveredDevices.length > 0 && (
+                      <div className="add-device-results">
+                        {discoveredDevices.map((device) => (
+                          <button
+                            key={`setup-network-${device.ip}-${device.id}`}
+                            type="button"
+                            disabled={addDeviceBusy}
+                            onClick={() => selectDiscoveredDevice(device)}
+                          >
+                            <strong>{device.name || device.id}</strong>
+                            <span>{device.ip} · already on Wi-Fi</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    {configuredScanDevices.length > 0 && (
+                      <div className="add-device-results add-device-configured-results">
+                        {configuredScanDevices.map((device) => (
+                          <div
+                            key={`configured-${device.ip}-${device.id}`}
+                            className="add-device-configured-item"
+                          >
+                            <strong>{device.name || device.id}</strong>
+                            <span>{device.ip} · already added</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <>
+                    <p>Scan for Shelly devices that are already connected to the same Wi-Fi network.</p>
+                    <div className="add-device-actions">
+                      <button type="button" disabled={addDeviceBusy} onClick={scanShellyDevices}>
+                        {addDeviceBusy ? 'Scanning...' : 'Scan'}
+                      </button>
+                    </div>
+                    {discoveredDevices.length > 0 && (
+                      <div className="add-device-results">
+                        {discoveredDevices.map((device) => (
+                          <button
+                            key={`${device.ip}-${device.id}`}
+                            type="button"
+                            disabled={addDeviceBusy}
+                            onClick={() => selectDiscoveredDevice(device)}
+                          >
+                            <strong>{device.name || device.id}</strong>
+                            <span>{device.ip}</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </>
+                )}
               </>
-            )}
-            <div className="add-device-form add-device-main-fields">
-              <label>
-                <span>Device name</span>
-                <input
-                  value={addDeviceDraft.name}
-                  onChange={(event) => setAddDeviceDraft((draft) => ({ ...draft, name: event.target.value }))}
-                  placeholder="Living room socket"
-                />
-              </label>
-              <label>
-                <span>Device type</span>
-                <select
-                  value={addDeviceDraft.type}
-                  onChange={(event) => setAddDeviceDraft((draft) => ({ ...draft, type: event.target.value }))}
-                >
-                  {addDeviceTypeOptions.map((type) => (
-                    <option key={type.id} value={type.id}>{type.label}</option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                <span>Room</span>
-                <select
-                  value={addDeviceDraft.roomId}
-                  onChange={(event) => {
-                    setAddDeviceRoomId(event.target.value)
-                    setAddDeviceDraft((draft) => ({ ...draft, roomId: event.target.value }))
-                  }}
-                >
-                  <option value={neutralDeviceRoomId}>Neutral devices</option>
-                  {rooms.map((room) => (
-                    <option key={room.id} value={room.id}>{room.name}</option>
-                  ))}
-                </select>
-              </label>
-            </div>
-            {discoveredDevices.length > 0 && (
-              <div className="add-device-results">
-                {discoveredDevices.map((device) => (
+            ) : (
+              <div className="add-device-configure">
+                <button className="add-device-back-step" type="button" onClick={() => setSelectedAddDevice(null)}>
+                  Back to scan
+                </button>
+                <div className="add-device-selected">
+                  <strong>{selectedAddDevice.device.name || selectedAddDevice.device.ssid || selectedAddDevice.device.id}</strong>
+                  <span>
+                    {selectedAddDevice.mode === 'setup'
+                      ? `${selectedAddDevice.device.source === 'ble' ? 'BLE' : 'Shelly setup Wi-Fi'}${selectedAddDevice.device.signal ? ` · ${selectedAddDevice.device.signal}%` : ''}`
+                      : selectedAddDevice.device.ip}
+                  </span>
+                </div>
+                <div className="add-device-form add-device-main-fields">
+                  {selectedAddDevice.mode === 'setup' && selectedAddDevice.device.kind !== 'blu' && (
+                    <div className="add-device-wifi-fields">
+                      <label>
+                        <span>Home Wi-Fi for Shelly</span>
+                        <input
+                          required
+                          value={wifiSetupDraft.ssid}
+                          onChange={(event) => setWifiSetupDraft((draft) => ({ ...draft, ssid: event.target.value }))}
+                          placeholder="EcoConstruct GmbH"
+                        />
+                      </label>
+                      <label>
+                        <span>Wi-Fi password</span>
+                        <input
+                          type="password"
+                          value={wifiSetupDraft.password}
+                          onChange={(event) => setWifiSetupDraft((draft) => ({ ...draft, password: event.target.value }))}
+                          placeholder="Password for this Wi-Fi"
+                        />
+                      </label>
+                      <p className="add-device-wifi-note">
+                        The Linux hub will send this Wi-Fi name and password to the Shelly device.
+                      </p>
+                    </div>
+                  )}
+                  <label>
+                    <span>Device name</span>
+                    <input
+                      value={addDeviceDraft.name}
+                      onChange={(event) => setAddDeviceDraft((draft) => ({ ...draft, name: event.target.value }))}
+                      placeholder="Living room socket"
+                    />
+                  </label>
+                  <label>
+                    <span>Device type</span>
+                    <select
+                      value={addDeviceDraft.type}
+                      onChange={(event) => setAddDeviceDraft((draft) => ({ ...draft, type: event.target.value }))}
+                    >
+                      {addDeviceTypeOptions.map((type) => (
+                        <option key={type.id} value={type.id}>{type.label}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    <span>Room</span>
+                    <select
+                      value={addDeviceDraft.roomId}
+                      onChange={(event) => {
+                        setAddDeviceRoomId(event.target.value)
+                        setAddDeviceDraft((draft) => ({ ...draft, roomId: event.target.value }))
+                      }}
+                    >
+                      <option value={neutralDeviceRoomId}>Neutral devices</option>
+                      {rooms.map((room) => (
+                        <option key={room.id} value={room.id}>{room.name}</option>
+                      ))}
+                    </select>
+                  </label>
                   <button
-                    key={`${device.ip}-${device.id}`}
                     type="button"
                     disabled={addDeviceBusy}
-                    onClick={() => saveShellyDevice(device)}
+                    onClick={() => (
+                      selectedAddDevice.mode === 'setup'
+                        ? provisionShellyDevice()
+                        : saveShellyDevice()
+                    )}
                   >
-                    <strong>{device.name || device.id}</strong>
-                    <span>{device.ip}</span>
+                    {addDeviceBusy ? 'Adding...' : 'Add device'}
                   </button>
-                ))}
+                </div>
               </div>
             )}
             <button
